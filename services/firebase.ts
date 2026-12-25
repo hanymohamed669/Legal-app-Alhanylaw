@@ -1,29 +1,44 @@
 
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
+import { getAnalytics } from 'firebase/analytics';
 
 // Firebase configuration
-// In a real app, these should be in environment variables
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_AUTH_DOMAIN",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_STORAGE_BUCKET",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyCfZcPG6_ua1BLZh_81un7UuzyTm3ABPEc",
+  authDomain: "alhanylawedara.firebaseapp.com",
+  projectId: "alhanylawedara",
+  storageBucket: "alhanylawedara.firebasestorage.app",
+  messagingSenderId: "263465710818",
+  appId: "1:263465710818:web:e10faa252533b3fb6adabb",
+  measurementId: "G-23SJNFM3VW"
 };
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
+if (typeof window !== 'undefined') {
+  try {
+    getAnalytics(app);
+  } catch {
+    // Analytics may be unavailable in restricted/preview environments
+  }
+}
+
 export const auth = getAuth(app);
+export const db = getFirestore(app);
 export const googleProvider = new GoogleAuthProvider();
 
-// List of authorized emails for RBAC
-// In a real app, this might come from a database or environment variable
-export const AUTHORIZED_EMAILS = [
-  'hanymohamed669@gmail.com',
-  'admin@example.com',
-  // Add more authorized emails here
+// Single designated application owner email
+export const OWNER_EMAIL = 'hanymohamed669@gmail.com';
+
+// List of directly authorized emails (owner)
+export const authorizedUsers = [
+  OWNER_EMAIL,
 ];
 
+export const isOwnerEmail = (email?: string | null): boolean =>
+  Boolean(email && email.trim().toLowerCase() === OWNER_EMAIL.toLowerCase());
+
+export const firebaseProjectId = firebaseConfig.projectId;
 export { signInWithPopup, signOut, onAuthStateChanged };

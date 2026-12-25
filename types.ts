@@ -9,11 +9,62 @@ export enum UserRole {
 export interface User {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   email: string;
   role: UserRole;
   avatarUrl: string;
+  isOwner?: boolean;
   permissions?: 'read' | 'full'; // For Secretary
   linkedClientId?: string; // For Client role to link to a Client record
+}
+
+export type InviteCodeStatus = 'active' | 'used' | 'revoked';
+
+export type InviteableRole = UserRole.CLIENT | UserRole.SECRETARY | UserRole.PARTNER;
+
+export interface InviteCodeRecord {
+  emailHash: string;
+  email: string;
+  code: string;
+  codeHash: string;
+  role: InviteableRole;
+  status: InviteCodeStatus;
+  note?: string;
+  firstName?: string;
+  lastName?: string;
+  createdAt: string;
+  usedAt?: string;
+  revokedAt?: string;
+  generationCount?: number;
+}
+
+export interface ProfileData {
+  id: string;
+  email: string;
+  name: string;
+  firstName: string;
+  lastName: string;
+  role: UserRole;
+  isOwner: boolean;
+  canEdit: boolean;
+  accessCode: string | null;
+  passcodeConfigured?: boolean;
+  envPasscodeConfigured?: boolean;
+  createdAt?: string;
+  usedAt?: string;
+  updatedAt?: string;
+  note?: string;
+}
+
+export interface UpdateInvitePayload {
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  role?: InviteableRole;
+  note?: string;
+  accessCode?: string;
+  autoGenerateCode?: boolean;
 }
 
 export interface Document {

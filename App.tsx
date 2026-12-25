@@ -4,6 +4,8 @@ import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GoogleAuthProvider } from './context/GoogleAuthContext';
 import LoginPage from './pages/LoginPage';
+import SignUpPage from './pages/SignUpPage';
+import InviteCodesPage from './pages/InviteCodesPage';
 import DashboardPage from './pages/DashboardPage';
 import CasesPage from './pages/CasesPage';
 import CaseDetailPage from './pages/CaseDetailPage';
@@ -15,6 +17,8 @@ import SettingsPage from './pages/SettingsPage';
 import Layout from './components/Layout';
 import ClientsPage from './pages/ClientsPage';
 import ArchivePage from './pages/ArchivePage';
+import WebsitePage from './pages/WebsitePage';
+import ProfilePage from './pages/ProfilePage';
 
 const PrivateRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -28,6 +32,22 @@ const PrivateRoute: React.FC<{ children: React.ReactElement }> = ({ children }) 
   }
   
   return user ? children : <Navigate to="/login" />;
+};
+
+const OwnerRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { user, isOwner, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  if (!user) return <Navigate to="/login" />;
+  if (!isOwner) return <Navigate to="/" />;
+  return children;
 };
 
 const AppRoutes: React.FC = () => {
@@ -44,6 +64,8 @@ const AppRoutes: React.FC = () => {
     return (
         <Routes>
             <Route path="/login" element={user ? <Navigate to="/" /> : <LoginPage />} />
+            <Route path="/signup" element={user ? <Navigate to="/" /> : <SignUpPage />} />
+            <Route path="/website" element={user ? <Layout><WebsitePage /></Layout> : <WebsitePage />} />
             <Route 
                 path="/" 
                 element={
@@ -130,6 +152,26 @@ const AppRoutes: React.FC = () => {
                     <PrivateRoute>
                         <Layout>
                             <TeamPage />
+                        </Layout>
+                    </PrivateRoute>
+                } 
+            />
+            <Route 
+                path="/invite-codes" 
+                element={
+                    <OwnerRoute>
+                        <Layout>
+                            <InviteCodesPage />
+                        </Layout>
+                    </OwnerRoute>
+                } 
+            />
+            <Route 
+                path="/profile" 
+                element={
+                    <PrivateRoute>
+                        <Layout>
+                            <ProfilePage />
                         </Layout>
                     </PrivateRoute>
                 } 

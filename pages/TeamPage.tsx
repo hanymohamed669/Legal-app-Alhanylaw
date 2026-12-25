@@ -1,12 +1,14 @@
 
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { KeyRound } from 'lucide-react';
 import { useAuth } from '../services/hooks/useAuth';
 import { api } from '../services/api';
 import { User, UserRole, Client } from '../types';
 import { PlusIcon } from '../components/icons';
 
 const TeamPage: React.FC = () => {
-    const { user } = useAuth();
+    const { user, isOwner } = useAuth();
     const [teamMembers, setTeamMembers] = useState<User[]>([]);
     const [clients, setClients] = useState<Client[]>([]);
     const [loading, setLoading] = useState(true);
@@ -94,6 +96,27 @@ const TeamPage: React.FC = () => {
     return (
         <div>
             <h1 className="text-3xl font-bold text-white mb-6">إدارة الفريق</h1>
+
+            {isOwner && (
+                <div className="bg-white rounded-xl shadow-md p-4 mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-r-4 border-[#ca8a04]">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-[#003366] text-[#ffab00] flex items-center justify-center shrink-0">
+                            <KeyRound className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h2 className="text-sm font-bold text-slate-900">توليد أكواد الدخول الفريدة للعملاء</h2>
+                            <p className="text-xs text-slate-500">أدخل بريد Gmail الخاص بالعميل لتوليد كود دخول فريد غير مكرر ومرتبط ببريده فقط.</p>
+                        </div>
+                    </div>
+                    <Link
+                        to="/invite-codes"
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#003366] hover:bg-[#004d99] text-white text-xs font-bold shrink-0 transition"
+                    >
+                        <KeyRound className="w-4 h-4" />
+                        <span>فتح أكواد الدخول</span>
+                    </Link>
+                </div>
+            )}
 
             <div className="bg-surface rounded-lg shadow mb-8">
                 <div className="p-4 border-b">

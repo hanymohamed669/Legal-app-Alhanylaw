@@ -1,11 +1,11 @@
 
 import React, { useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../services/hooks/useAuth';
 import { UserRole } from '../types';
 import { DashboardIcon, CaseIcon, CalendarIcon, TaskIcon, TeamIcon, LogoutIcon, GavelIcon, ChevronDownIcon, BellIcon, ClockIcon, UsersIcon, ArchiveIcon, SearchIcon } from './icons';
 import { useNotifications } from '../services/hooks/useNotifications';
-import { Menu, X } from 'lucide-react';
+import { Menu, X, KeyRound, Globe, UserCircle } from 'lucide-react';
 
 type NavItemProps = {
   to: string;
@@ -24,8 +24,8 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, onClick }) => {
             onClick={onClick}
             className={`flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors duration-200 ${
             isActive
-                ? 'bg-primary-dark text-white'
-                : 'text-gray-300 hover:bg-primary-dark/50 hover:text-white'
+                ? 'bg-[#004d99] text-white shadow-inner'
+                : 'text-gray-300 hover:bg-[#004d99]/50 hover:text-white'
             }`}
         >
             <span className="ml-3">{label}</span>
@@ -36,19 +36,19 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, onClick }) => {
 
 
 const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
-    const { user, logout } = useAuth();
+    const { user, isOwner, logout } = useAuth();
     const canManageTeam = user?.role === UserRole.ADMIN || user?.role === UserRole.PARTNER;
 
     return (
         <>
             {/* Mobile Overlay */}
             <div 
-                className={`fixed inset-0 bg-black/50 z-40 lg:hidden transition-opacity duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                className={`fixed inset-0 bg-black/50 z-40 md:hidden transition-opacity duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                 onClick={onClose}
             />
             
             {/* Sidebar Container */}
-            <div className={`fixed inset-y-0 right-0 w-64 bg-primary text-on-primary z-50 transform transition-transform duration-300 ease-in-out lg:relative lg:translate-x-0 ${isOpen ? 'translate-x-0' : 'translate-x-full'} flex flex-col`}>
+            <div className={`fixed inset-y-0 right-0 w-64 bg-[#003366] text-on-primary z-50 transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0 ${isOpen ? 'translate-x-0' : 'translate-x-full'} flex flex-col shadow-2xl md:shadow-none`}>
                 <div className="flex items-center justify-between h-20 px-4 border-b border-primary-light/20">
                     <div className="flex items-center">
                         <GavelIcon className="w-8 h-8 text-secondary ml-3" />
@@ -57,7 +57,7 @@ const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, o
                             <p className="font-serif text-xs text-secondary tracking-widest">ALHANYLAW</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="lg:hidden text-white hover:text-secondary">
+                    <button onClick={onClose} className="md:hidden text-white hover:text-secondary">
                         <X className="w-6 h-6" />
                     </button>
                 </div>
@@ -73,6 +73,28 @@ const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, o
                     {canManageTeam && (
                         <NavItem to="/team" icon={<TeamIcon />} label="الفريق" onClick={onClose} />
                     )}
+                    {isOwner && (
+                        <NavItem to="/invite-codes" icon={<KeyRound />} label="أكواد الدخول" onClick={onClose} />
+                    )}
+                    <div className="pt-3 mt-3 border-t border-white/10">
+                        <NavLink
+                            to="/website"
+                            onClick={onClose}
+                            className={({ isActive }) =>
+                                `flex items-center justify-between px-4 py-3 text-sm font-bold rounded-xl transition-all duration-200 border ${
+                                    isActive
+                                        ? 'bg-[#ca8a04] text-[#001a33] border-[#ffab00] shadow-lg'
+                                        : 'bg-[#002244]/80 text-[#ffab00] border-[#ca8a04]/40 hover:bg-[#ca8a04] hover:text-[#001a33] hover:border-[#ffab00]'
+                                }`
+                            }
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <Globe className="w-5 h-5 shrink-0" />
+                                <span>الموقع الرسمي</span>
+                            </div>
+                            <span className="text-[10px] font-serif tracking-wider opacity-80">WEB</span>
+                        </NavLink>
+                    </div>
                 </nav>
                 <div className="p-4 border-t border-primary-light/20">
                     <button
@@ -128,7 +150,7 @@ const NotificationBell: React.FC = () => {
 }
 
 const Header: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) => {
-    const { user } = useAuth();
+    const { user, isOwner } = useAuth();
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const navigate = useNavigate();
@@ -143,9 +165,9 @@ const Header: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) => {
     if (!user) return null;
 
     return (
-        <header className="bg-surface h-20 flex items-center justify-between px-4 lg:px-8 shadow-sm z-30">
+        <header className="bg-surface h-20 flex items-center justify-between px-4 md:px-8 shadow-sm z-30">
              <div className="flex items-center flex-1 max-w-lg">
-                <button onClick={onMenuClick} className="lg:hidden p-2 ml-2 text-gray-600 hover:text-primary">
+                <button onClick={onMenuClick} className="md:hidden p-2 ml-2 text-gray-600 hover:text-primary">
                     <Menu className="w-6 h-6" />
                 </button>
                 <form onSubmit={handleSearch} className="flex-1">
@@ -163,20 +185,37 @@ const Header: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) => {
                     </div>
                 </form>
              </div>
-             <div className="flex items-center space-x-4 lg:space-x-6 space-x-reverse">
+             <div className="flex items-center space-x-3 md:space-x-5 space-x-reverse">
+                <Link
+                    to="/website"
+                    title="تصفح الموقع الرسمي ALHANYLAW"
+                    className="inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-2 rounded-full bg-gradient-to-l from-[#003366] to-[#004d99] hover:from-[#002244] hover:to-[#003366] text-white text-xs font-bold shadow-sm hover:shadow-md transition-all duration-200 border border-[#ca8a04]/40 shrink-0"
+                >
+                    <Globe className="w-4 h-4 text-[#ffab00] shrink-0" />
+                    <span className="hidden sm:inline">الموقع الرسمي</span>
+                </Link>
                 <NotificationBell />
                 <div className="relative">
                     <button onClick={() => setDropdownOpen(!dropdownOpen)} className="flex items-center space-x-3 space-x-reverse">
-                        <img src={user.avatarUrl} alt="User Avatar" className="w-8 h-8 lg:w-10 lg:h-10 rounded-full" />
+                        <img src={user.avatarUrl} alt="User Avatar" className="w-8 h-8 md:w-10 md:h-10 rounded-full" />
                         <div className="hidden sm:block text-right">
                             <div className="text-sm font-semibold text-on-surface">{user.name}</div>
-                            <div className="text-xs text-gray-500">{user.role}</div>
+                            <div className="text-xs text-gray-500">
+                                {isOwner ? 'المستشار' : user.role === UserRole.CLIENT ? 'موكل' : user.role === UserRole.SECRETARY ? 'سكرتير' : user.role === UserRole.PARTNER ? 'شريك' : user.role}
+                            </div>
                         </div>
-                        <ChevronDownIcon className={`w-4 h-4 lg:w-5 lg:h-5 text-gray-500 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
+                        <ChevronDownIcon className={`w-4 h-4 md:w-5 md:h-5 text-gray-500 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
                     </button>
                     {dropdownOpen && (
-                        <div className="absolute left-0 mt-2 w-48 bg-surface rounded-md shadow-lg py-1 z-10">
-                            <a href="#/profile" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 text-right">الملف الشخصي</a>
+                        <div className="absolute left-0 mt-2 w-48 bg-surface rounded-xl shadow-xl border border-slate-100 py-1.5 z-20">
+                            <Link
+                                to="/profile"
+                                onClick={() => setDropdownOpen(false)}
+                                className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#003366] hover:bg-slate-100 text-right transition-colors"
+                            >
+                                <UserCircle className="w-4 h-4 text-[#ca8a04] shrink-0" />
+                                <span>الملف الشخصي</span>
+                            </Link>
                         </div>
                     )}
                 </div>
@@ -189,8 +228,11 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
+  const isWebsiteRoute = location.pathname.startsWith('/website');
+
   const getGradientClass = () => {
     const { pathname } = location;
+    if (pathname.startsWith('/website')) return 'bg-gradient-to-br from-[#001a33]/10 to-slate-200';
     if (pathname.startsWith('/cases')) return 'bg-gradient-to-br from-primary to-slate-400';
     if (pathname.startsWith('/archive')) return 'bg-gradient-to-br from-slate-600 to-stone-500';
     if (pathname.startsWith('/clients')) return 'bg-gradient-to-br from-teal-600 to-sky-400';
@@ -205,7 +247,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header onMenuClick={() => setIsSidebarOpen(true)} />
-        <main className={`flex-1 overflow-x-hidden overflow-y-auto p-4 lg:p-8 ${getGradientClass()}`}>
+        <main className={`flex-1 min-h-0 ${isWebsiteRoute ? 'flex flex-col overflow-hidden p-2 md:p-3' : 'overflow-x-hidden overflow-y-auto p-4 md:p-8'} ${getGradientClass()}`}>
             {children}
         </main>
       </div>

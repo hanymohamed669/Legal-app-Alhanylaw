@@ -33,7 +33,7 @@ const LoadingSkeleton = () => (
 );
 
 const DashboardPage: React.FC = () => {
-    const { user } = useAuth();
+    const { user, isOwner } = useAuth();
     const [data, setData] = useState<{
         upcomingSessions: Session[];
         pendingTasks: Task[];
@@ -61,9 +61,13 @@ const DashboardPage: React.FC = () => {
 
     if (!user) return null;
 
+    const greeting = isOwner
+        ? 'مرحباً بعودتك يا مستشار!'
+        : `مرحباً بعودتك، ${user.firstName || user.name.split(' ')[0]}!`;
+
     return (
         <div>
-            <h1 className="text-3xl font-bold text-on-surface">مرحباً بعودتك، {user.name.split(' ')[0]}!</h1>
+            <h1 className="text-3xl font-bold text-on-surface">{greeting}</h1>
             <p className="text-gray-500 mt-1">إليك ملخص ممارستك القانونية اليوم.</p>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-8">

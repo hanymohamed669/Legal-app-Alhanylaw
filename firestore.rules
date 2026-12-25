@@ -1,0 +1,63 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'hanymohamed669@gmail.com';
+    }
+
+    function isValidRole(role) {
+      return role in ['Client', 'Secretary', 'Partner'];
+    }
+
+    function isValidName(value) {
+      return value is string && value.size() >= 2 && value.size() <= 80;
+    }
+
+    // Owner-only table storing invite emails and generated codes so only the owner can view/copy/manage them
+    match /inviteCodes/{emailHash} {
+      allow read, write: if isOwner();
+    }
+
+    // Permanent uniqueness index of hashed codes; never deleted so no code can ever be generated twice
+    match /inviteCodeIndex/{codeHash} {
+      allow get, create: if isOwner();
+      allow list, update, delete: if false;
+    }
+
+    // Blinded lookup claims keyed by SHA-256(email). Contains no plaintext email or plaintext code.
+    match /inviteCodeClaims/{emailHash} {
+      // Exact lookup only; listing/enumerating claims is strictly forbidden
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isOwner()
+        && request.resource.data.keys().hasAll(['emailHash', 'salt', 'codeHash', 'role', 'status', 'createdAt'])
+        && request.resource.data.emailHash == emailHash
+        && request.resource.data.status == 'active'
+        && isValidRole(request.resource.data.role)
+        && request.resource.data.salt is string
+        && request.resource.data.codeHash is string;
+
+      allow update: if isOwner()
+        || (
+          resource.data.status == 'active'
+          && request.resource.data.status == 'used'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'firstName', 'lastName', 'usedAt'])
+          && isValidName(request.resource.data.firstName)
+          && isValidName(request.resource.data.lastName)
+          && request.resource.data.usedAt is string
+          && request.resource.data.usedAt.size() <= 40
+        );
+
+      allow delete: if false;
+    }
+
+    // Deny access to all other collections by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
