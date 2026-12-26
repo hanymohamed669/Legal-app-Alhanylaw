@@ -19,6 +19,8 @@ import ClientsPage from './pages/ClientsPage';
 import ArchivePage from './pages/ArchivePage';
 import WebsitePage from './pages/WebsitePage';
 import ProfilePage from './pages/ProfilePage';
+import AccountsPage from './pages/AccountsPage';
+import MyAccountPage from './pages/MyAccountPage';
 
 const PrivateRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -164,6 +166,36 @@ const AppRoutes: React.FC = () => {
                             <InviteCodesPage />
                         </Layout>
                     </OwnerRoute>
+                } 
+            />
+            <Route 
+                path="/accounts" 
+                element={
+                    <OwnerRoute>
+                        <Layout>
+                            <AccountsPage />
+                        </Layout>
+                    </OwnerRoute>
+                } 
+            />
+            <Route 
+                path="/accounts/:accountId" 
+                element={
+                    <OwnerRoute>
+                        <Layout>
+                            <AccountsPage />
+                        </Layout>
+                    </OwnerRoute>
+                } 
+            />
+            <Route 
+                path="/my-account" 
+                element={
+                    <PrivateRoute>
+                        <Layout>
+                            <MyAccountPage />
+                        </Layout>
+                    </PrivateRoute>
                 } 
             />
             <Route 

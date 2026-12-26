@@ -1115,6 +1115,631 @@ async function startServer() {
     });
   });
 
+  // ========================================================================
+  // Client Financial Accounts (Owner-only management + opt-in client view)
+  // ========================================================================
+  interface CustomFieldServer {
+    id: string;
+    label: string;
+    value: string;
+  }
+  interface AccountDisplayOptionsServer {
+    showAgreedFees: boolean;
+    showPayments: boolean;
+    showRemaining: boolean;
+    showDueItems: boolean;
+    showExpenses: boolean;
+    showNetFees: boolean;
+    showCustomFields: boolean;
+    showNotes: boolean;
+  }
+  interface PaymentEntryServer {
+    id: string;
+    amount: number;
+    date: string;
+    note: string;
+    customFields?: CustomFieldServer[];
+  }
+  interface DueEntryServer {
+    id: string;
+    amount: number;
+    date: string;
+    note: string;
+    customFields?: CustomFieldServer[];
+  }
+  interface ExpenseEntryServer {
+    id: string;
+    amount: number;
+    date: string;
+    purpose: string;
+    customFields?: CustomFieldServer[];
+  }
+  interface ClientAccountServer {
+    id: string;
+    clientName: string;
+    clientEmail: string;
+    phone: string;
+    caseTitle: string;
+    currency: string;
+    totalAgreedFees: number;
+    payments: PaymentEntryServer[];
+    dueItems: DueEntryServer[];
+    expenses: ExpenseEntryServer[];
+    notes: string;
+    isVisibleToClient: boolean;
+    clientVisibilitySettings?: AccountDisplayOptionsServer;
+    createdAt: string;
+    updatedAt: string;
+    lastSentAt?: string;
+  }
+
+  const DEFAULT_DISPLAY_OPTIONS: AccountDisplayOptionsServer = {
+    showAgreedFees: true,
+    showPayments: true,
+    showRemaining: true,
+    showDueItems: true,
+    showExpenses: true,
+    showNetFees: false, // Private to counselor unless explicitly enabled
+    showCustomFields: true,
+    showNotes: true,
+  };
+
+  const sanitizeDisplayOptions = (
+    input: unknown,
+    fallback: AccountDisplayOptionsServer = DEFAULT_DISPLAY_OPTIONS
+  ): AccountDisplayOptionsServer => {
+    const src = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+    return {
+      showAgreedFees: typeof src.showAgreedFees === 'boolean' ? src.showAgreedFees : fallback.showAgreedFees,
+      showPayments: typeof src.showPayments === 'boolean' ? src.showPayments : fallback.showPayments,
+      showRemaining: typeof src.showRemaining === 'boolean' ? src.showRemaining : fallback.showRemaining,
+      showDueItems: typeof src.showDueItems === 'boolean' ? src.showDueItems : fallback.showDueItems,
+      showExpenses: typeof src.showExpenses === 'boolean' ? src.showExpenses : fallback.showExpenses,
+      showNetFees: typeof src.showNetFees === 'boolean' ? src.showNetFees : fallback.showNetFees,
+      showCustomFields:
+        typeof src.showCustomFields === 'boolean' ? src.showCustomFields : fallback.showCustomFields,
+      showNotes: typeof src.showNotes === 'boolean' ? src.showNotes : fallback.showNotes,
+    };
+  };
+
+  const sanitizeCustomFields = (input: unknown): CustomFieldServer[] => {
+    if (!Array.isArray(input)) return [];
+    const cleaned: CustomFieldServer[] = [];
+    for (const item of input.slice(0, 20)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const label = typeof obj.label === 'string' ? obj.label.trim().slice(0, 60) : '';
+      const value = typeof obj.value === 'string' ? obj.value.trim().slice(0, 200) : '';
+      if (!label && !value) continue;
+      const id =
+        typeof obj.id === 'string' && /^[a-zA-Z0-9_-]{4,32}$/.test(obj.id)
+          ? obj.id
+          : crypto.randomBytes(6).toString('hex');
+      cleaned.push({ id, label: label || 'حقل إضافي', value });
+    }
+    return cleaned;
+  };
+
+  const ACCOUNTS_STORE_PATH = path.resolve(DATA_DIR, 'client-accounts.json');
+  const VALID_CURRENCIES = new Set(['ج.م', 'ر.س', 'د.إ', '$', '€']);
+  const ACCOUNT_ID_REGEX = /^[a-f0-9]{16,32}$/;
+  const DATE_STRING_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+  const loadAccountsStore = (): ClientAccountServer[] => {
+    try {
+      if (!fs.existsSync(ACCOUNTS_STORE_PATH)) return [];
+      const raw = fs.readFileSync(ACCOUNTS_STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const saveAccountsStore = (accounts: ClientAccountServer[]): void => {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const resolved = path.resolve(ACCOUNTS_STORE_PATH);
+    if (!resolved.startsWith(DATA_DIR + path.sep)) {
+      throw new Error('Invalid accounts store path');
+    }
+    const tmpPath = `${resolved}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(accounts, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, resolved);
+  };
+
+  const parsePositiveAmount = (value: unknown, allowZero = false): number | null => {
+    const num = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+    if (!Number.isFinite(num)) return null;
+    if (allowZero ? num < 0 : num <= 0) return null;
+    if (num > 1_000_000_000) return null;
+    return Math.round(num * 100) / 100;
+  };
+
+  const normalizeDateValue = (value: unknown): string => {
+    if (typeof value === 'string' && DATE_STRING_REGEX.test(value.trim())) {
+      return value.trim();
+    }
+    return new Date().toISOString().slice(0, 10);
+  };
+
+  const computeAccountsSummary = (accounts: ClientAccountServer[]) => {
+    let sharedAccounts = 0;
+    let totalAgreedFees = 0;
+    let totalPayments = 0;
+    let totalRemaining = 0;
+    let totalExpenses = 0;
+    let totalDueItems = 0;
+
+    for (const acc of accounts) {
+      if (acc.isVisibleToClient) sharedAccounts += 1;
+      const paid = acc.payments.reduce((s, p) => s + p.amount, 0);
+      const due = acc.dueItems.reduce((s, d) => s + d.amount, 0);
+      const exp = acc.expenses.reduce((s, e) => s + e.amount, 0);
+      totalAgreedFees += acc.totalAgreedFees;
+      totalPayments += paid;
+      totalDueItems += due;
+      totalExpenses += exp;
+      totalRemaining += acc.totalAgreedFees > 0 ? Math.max(0, acc.totalAgreedFees - paid) : due;
+    }
+
+    return {
+      totalAccounts: accounts.length,
+      sharedAccounts,
+      totalAgreedFees: Math.round(totalAgreedFees * 100) / 100,
+      totalPayments: Math.round(totalPayments * 100) / 100,
+      totalRemaining: Math.round(totalRemaining * 100) / 100,
+      totalExpenses: Math.round(totalExpenses * 100) / 100,
+      totalDueItems: Math.round(totalDueItems * 100) / 100,
+      totalNetFees: Math.round((totalPayments - totalExpenses) * 100) / 100,
+    };
+  };
+
+  // Owner: list all client accounts + aggregate summary
+  app.get('/api/owner/accounts', requireOwner, (_req: Request, res: Response) => {
+    const accounts = loadAccountsStore().sort((a, b) =>
+      (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+    );
+    res.json({
+      items: accounts,
+      summary: computeAccountsSummary(accounts),
+    });
+  });
+
+  // Owner: create a new client financial account (hidden from client by default)
+  app.post('/api/owner/accounts', requireOwner, (req: Request, res: Response) => {
+    const clientName = typeof req.body?.clientName === 'string' ? req.body.clientName.trim().slice(0, 120) : '';
+    const clientEmailRaw = typeof req.body?.clientEmail === 'string' ? req.body.clientEmail.trim() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : '';
+    const caseTitle = typeof req.body?.caseTitle === 'string' ? req.body.caseTitle.trim().slice(0, 160) : '';
+    const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 1000) : '';
+    const currencyRaw = typeof req.body?.currency === 'string' ? req.body.currency.trim() : 'ج.م';
+    const totalAgreedFees = parsePositiveAmount(req.body?.totalAgreedFees ?? 0, true);
+
+    if (clientName.length < 2) {
+      res.status(400).json({ code: 'invalid-name', message: 'يرجى إدخال اسم الموكل (حرفين على الأقل).' });
+      return;
+    }
+
+    const clientEmail = clientEmailRaw ? normalizeEmail(clientEmailRaw) : '';
+    if (clientEmail && !isValidGmail(clientEmail)) {
+      res.status(400).json({
+        code: 'invalid-gmail',
+        message: 'يرجى إدخال بريد Gmail صحيح للموكل ينتهي بـ @gmail.com أو تركه فارغاً حالياً.',
+      });
+      return;
+    }
+
+    if (totalAgreedFees === null) {
+      res.status(400).json({ code: 'invalid-amount', message: 'قيمة الأتعاب المتفق عليها غير صالحة.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const account: ClientAccountServer = {
+      id: crypto.randomBytes(10).toString('hex'),
+      clientName,
+      clientEmail,
+      phone,
+      caseTitle,
+      currency: VALID_CURRENCIES.has(currencyRaw) ? currencyRaw : 'ج.م',
+      totalAgreedFees,
+      payments: [],
+      dueItems: [],
+      expenses: [],
+      notes,
+      isVisibleToClient: false, // Always opt-in by the owner
+      clientVisibilitySettings: { ...DEFAULT_DISPLAY_OPTIONS },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const accounts = loadAccountsStore();
+    accounts.unshift(account);
+    saveAccountsStore(accounts);
+
+    res.status(201).json({ item: account, summary: computeAccountsSummary(accounts) });
+  });
+
+  // Owner: get single client account
+  app.get('/api/owner/accounts/:id', requireOwner, (req: Request, res: Response) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!ACCOUNT_ID_REGEX.test(id)) {
+      res.status(400).json({ code: 'invalid-id', message: 'معرف الحساب غير صالح.' });
+      return;
+    }
+    const account = loadAccountsStore().find((a) => a.id === id);
+    if (!account) {
+      res.status(404).json({ code: 'not-found', message: 'لم يتم العثور على حساب الموكل.' });
+      return;
+    }
+    res.json({ item: account });
+  });
+
+  // Owner: update client account header / visibility / linked email / lastSentAt
+  app.put('/api/owner/accounts/:id', requireOwner, (req: Request, res: Response) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!ACCOUNT_ID_REGEX.test(id)) {
+      res.status(400).json({ code: 'invalid-id', message: 'معرف الحساب غير صالح.' });
+      return;
+    }
+    const accounts = loadAccountsStore();
+    const index = accounts.findIndex((a) => a.id === id);
+    if (index === -1) {
+      res.status(404).json({ code: 'not-found', message: 'لم يتم العثور على حساب الموكل.' });
+      return;
+    }
+    const current = accounts[index];
+
+    const clientName =
+      typeof req.body?.clientName === 'string'
+        ? req.body.clientName.trim().slice(0, 120)
+        : current.clientName;
+    if (clientName.length < 2) {
+      res.status(400).json({ code: 'invalid-name', message: 'يرجى إدخال اسم الموكل (حرفين على الأقل).' });
+      return;
+    }
+
+    const clientEmail =
+      typeof req.body?.clientEmail === 'string'
+        ? normalizeEmail(req.body.clientEmail)
+        : current.clientEmail;
+    if (clientEmail && !isValidGmail(clientEmail)) {
+      res.status(400).json({
+        code: 'invalid-gmail',
+        message: 'يرجى إدخال بريد Gmail صحيح للموكل ينتهي بـ @gmail.com أو تركه فارغاً.',
+      });
+      return;
+    }
+
+    const totalAgreedFees =
+      req.body?.totalAgreedFees !== undefined
+        ? parsePositiveAmount(req.body.totalAgreedFees, true)
+        : current.totalAgreedFees;
+    if (totalAgreedFees === null) {
+      res.status(400).json({ code: 'invalid-amount', message: 'قيمة الأتعاب غير صالحة.' });
+      return;
+    }
+
+    const phone =
+      typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : current.phone;
+    const caseTitle =
+      typeof req.body?.caseTitle === 'string'
+        ? req.body.caseTitle.trim().slice(0, 160)
+        : current.caseTitle;
+    const notes =
+      typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 1000) : current.notes;
+    const currencyRaw =
+      typeof req.body?.currency === 'string' ? req.body.currency.trim() : current.currency;
+    const isVisibleToClient =
+      typeof req.body?.isVisibleToClient === 'boolean'
+        ? req.body.isVisibleToClient
+        : current.isVisibleToClient;
+    const clientVisibilitySettings =
+      req.body?.clientVisibilitySettings !== undefined
+        ? sanitizeDisplayOptions(
+            req.body.clientVisibilitySettings,
+            sanitizeDisplayOptions(current.clientVisibilitySettings, DEFAULT_DISPLAY_OPTIONS)
+          )
+        : sanitizeDisplayOptions(current.clientVisibilitySettings, DEFAULT_DISPLAY_OPTIONS);
+    const lastSentAt = req.body?.markSent === true ? new Date().toISOString() : current.lastSentAt;
+
+    const updated: ClientAccountServer = {
+      ...current,
+      clientName,
+      clientEmail,
+      phone,
+      caseTitle,
+      notes,
+      currency: VALID_CURRENCIES.has(currencyRaw) ? currencyRaw : current.currency,
+      totalAgreedFees,
+      isVisibleToClient,
+      clientVisibilitySettings,
+      lastSentAt,
+      updatedAt: new Date().toISOString(),
+    };
+
+    accounts[index] = updated;
+    saveAccountsStore(accounts);
+
+    res.json({ item: updated, summary: computeAccountsSummary(accounts) });
+  });
+
+  // Owner: delete client account
+  app.delete('/api/owner/accounts/:id', requireOwner, (req: Request, res: Response) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!ACCOUNT_ID_REGEX.test(id)) {
+      res.status(400).json({ code: 'invalid-id', message: 'معرف الحساب غير صالح.' });
+      return;
+    }
+    const accounts = loadAccountsStore();
+    const filtered = accounts.filter((a) => a.id !== id);
+    if (filtered.length === accounts.length) {
+      res.status(404).json({ code: 'not-found', message: 'لم يتم العثور على الحساب.' });
+      return;
+    }
+    saveAccountsStore(filtered);
+    res.json({ ok: true, summary: computeAccountsSummary(filtered) });
+  });
+
+  // Owner: add payment / due item / expense entry
+  app.post('/api/owner/accounts/:id/entries', requireOwner, (req: Request, res: Response) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!ACCOUNT_ID_REGEX.test(id)) {
+      res.status(400).json({ code: 'invalid-id', message: 'معرف الحساب غير صالح.' });
+      return;
+    }
+
+    const type = typeof req.body?.type === 'string' ? req.body.type.trim() : '';
+    const amount = parsePositiveAmount(req.body?.amount, false);
+    const date = normalizeDateValue(req.body?.date);
+
+    if (type !== 'payment' && type !== 'due' && type !== 'expense') {
+      res.status(400).json({ code: 'invalid-type', message: 'نوع البند غير صالح.' });
+      return;
+    }
+    if (amount === null) {
+      res.status(400).json({ code: 'invalid-amount', message: 'يرجى إدخال مبلغ صحيح أكبر من صفر.' });
+      return;
+    }
+
+    const accounts = loadAccountsStore();
+    const index = accounts.findIndex((a) => a.id === id);
+    if (index === -1) {
+      res.status(404).json({ code: 'not-found', message: 'لم يتم العثور على حساب الموكل.' });
+      return;
+    }
+
+    const entryId = crypto.randomBytes(8).toString('hex');
+    const acc = accounts[index];
+
+    const customFields = sanitizeCustomFields(req.body?.customFields);
+
+    if (type === 'payment') {
+      const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+      acc.payments.push({ id: entryId, amount, date, note, customFields });
+      acc.payments.sort((a, b) => b.date.localeCompare(a.date));
+    } else if (type === 'due') {
+      const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+      acc.dueItems.push({ id: entryId, amount, date, note, customFields });
+      acc.dueItems.sort((a, b) => b.date.localeCompare(a.date));
+    } else {
+      const purpose = typeof req.body?.purpose === 'string' ? req.body.purpose.trim().slice(0, 240) : '';
+      if (purpose.length < 2) {
+        res.status(400).json({ code: 'invalid-purpose', message: 'يرجى توضيح وجه الصرف.' });
+        return;
+      }
+      acc.expenses.push({ id: entryId, amount, date, purpose, customFields });
+      acc.expenses.sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    acc.updatedAt = new Date().toISOString();
+    accounts[index] = acc;
+    saveAccountsStore(accounts);
+
+    res.status(201).json({ item: acc });
+  });
+
+  // Owner: edit any payment / due item / expense entry
+  app.put('/api/owner/accounts/:id/entries/:entryId', requireOwner, (req: Request, res: Response) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const entryId = typeof req.params.entryId === 'string' ? req.params.entryId.trim() : '';
+    if (!ACCOUNT_ID_REGEX.test(id) || !ACCOUNT_ID_REGEX.test(entryId)) {
+      res.status(400).json({ code: 'invalid-id', message: 'معرف الحساب أو البند غير صالح.' });
+      return;
+    }
+
+    const type = typeof req.body?.type === 'string' ? req.body.type.trim() : '';
+    const amount = parsePositiveAmount(req.body?.amount, false);
+    const date = normalizeDateValue(req.body?.date);
+
+    if (type !== 'payment' && type !== 'due' && type !== 'expense') {
+      res.status(400).json({ code: 'invalid-type', message: 'نوع البند غير صالح.' });
+      return;
+    }
+    if (amount === null) {
+      res.status(400).json({ code: 'invalid-amount', message: 'يرجى إدخال مبلغ صحيح أكبر من صفر.' });
+      return;
+    }
+
+    const accounts = loadAccountsStore();
+    const index = accounts.findIndex((a) => a.id === id);
+    if (index === -1) {
+      res.status(404).json({ code: 'not-found', message: 'لم يتم العثور على حساب الموكل.' });
+      return;
+    }
+
+    const acc = accounts[index];
+    let found = false;
+
+    const customFields =
+      req.body?.customFields !== undefined ? sanitizeCustomFields(req.body.customFields) : undefined;
+
+    if (type === 'payment') {
+      const idx = acc.payments.findIndex((p) => p.id === entryId);
+      if (idx !== -1) {
+        const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+        acc.payments[idx] = {
+          id: entryId,
+          amount,
+          date,
+          note,
+          customFields: customFields !== undefined ? customFields : acc.payments[idx].customFields || [],
+        };
+        acc.payments.sort((a, b) => b.date.localeCompare(a.date));
+        found = true;
+      }
+    } else if (type === 'due') {
+      const idx = acc.dueItems.findIndex((d) => d.id === entryId);
+      if (idx !== -1) {
+        const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+        acc.dueItems[idx] = {
+          id: entryId,
+          amount,
+          date,
+          note,
+          customFields: customFields !== undefined ? customFields : acc.dueItems[idx].customFields || [],
+        };
+        acc.dueItems.sort((a, b) => b.date.localeCompare(a.date));
+        found = true;
+      }
+    } else {
+      const idx = acc.expenses.findIndex((e) => e.id === entryId);
+      if (idx !== -1) {
+        const purpose = typeof req.body?.purpose === 'string' ? req.body.purpose.trim().slice(0, 240) : '';
+        if (purpose.length < 2) {
+          res.status(400).json({ code: 'invalid-purpose', message: 'يرجى توضيح وجه الصرف.' });
+          return;
+        }
+        acc.expenses[idx] = {
+          id: entryId,
+          amount,
+          date,
+          purpose,
+          customFields: customFields !== undefined ? customFields : acc.expenses[idx].customFields || [],
+        };
+        acc.expenses.sort((a, b) => b.date.localeCompare(a.date));
+        found = true;
+      }
+    }
+
+    if (!found) {
+      res.status(404).json({ code: 'entry-not-found', message: 'لم يتم العثور على البند المطلوب تعديله.' });
+      return;
+    }
+
+    acc.updatedAt = new Date().toISOString();
+    accounts[index] = acc;
+    saveAccountsStore(accounts);
+
+    res.json({ item: acc });
+  });
+
+  // Owner: delete any payment / due item / expense entry
+  app.delete('/api/owner/accounts/:id/entries/:entryId', requireOwner, (req: Request, res: Response) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const entryId = typeof req.params.entryId === 'string' ? req.params.entryId.trim() : '';
+    if (!ACCOUNT_ID_REGEX.test(id) || !ACCOUNT_ID_REGEX.test(entryId)) {
+      res.status(400).json({ code: 'invalid-id', message: 'معرف الحساب أو البند غير صالح.' });
+      return;
+    }
+
+    const accounts = loadAccountsStore();
+    const index = accounts.findIndex((a) => a.id === id);
+    if (index === -1) {
+      res.status(404).json({ code: 'not-found', message: 'لم يتم العثور على حساب الموكل.' });
+      return;
+    }
+
+    const acc = accounts[index];
+    const before = acc.payments.length + acc.dueItems.length + acc.expenses.length;
+    acc.payments = acc.payments.filter((p) => p.id !== entryId);
+    acc.dueItems = acc.dueItems.filter((d) => d.id !== entryId);
+    acc.expenses = acc.expenses.filter((e) => e.id !== entryId);
+    const after = acc.payments.length + acc.dueItems.length + acc.expenses.length;
+
+    if (before === after) {
+      res.status(404).json({ code: 'entry-not-found', message: 'لم يتم العثور على البند.' });
+      return;
+    }
+
+    acc.updatedAt = new Date().toISOString();
+    accounts[index] = acc;
+    saveAccountsStore(accounts);
+
+    res.json({ item: acc });
+  });
+
+  // Client: read-only access strictly to accounts explicitly shared with their own email
+  // Hidden fields/sections are actually stripped server-side so they never leave the server
+  app.get('/api/my-account', requireAuth, (req: Request, res: Response) => {
+    const session = extractBearerSession(req)!;
+    const callerEmail = normalizeEmail(session.email);
+    const shared = loadAccountsStore()
+      .filter(
+        (acc) =>
+          acc.isVisibleToClient === true &&
+          acc.clientEmail &&
+          normalizeEmail(acc.clientEmail) === callerEmail
+      )
+      .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''))
+      .map((acc) => {
+        const opts = sanitizeDisplayOptions(acc.clientVisibilitySettings, DEFAULT_DISPLAY_OPTIONS);
+        const totalPayments = acc.payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+        const totalDueItems = acc.dueItems.reduce((s, d) => s + Number(d.amount || 0), 0);
+        const totalExpenses = acc.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+        const totalAgreedFees = Number(acc.totalAgreedFees || 0);
+        const remainingBalance =
+          totalAgreedFees > 0 ? Math.max(0, totalAgreedFees - totalPayments) : totalDueItems;
+        const netFees = Math.round((totalPayments - totalExpenses) * 100) / 100;
+
+        const computedTotals: Record<string, number> = {};
+        if (opts.showAgreedFees) computedTotals.totalAgreedFees = Math.round(totalAgreedFees * 100) / 100;
+        if (opts.showPayments) computedTotals.totalPayments = Math.round(totalPayments * 100) / 100;
+        if (opts.showRemaining) computedTotals.remainingBalance = Math.round(remainingBalance * 100) / 100;
+        if (opts.showDueItems) computedTotals.totalDueItems = Math.round(totalDueItems * 100) / 100;
+        if (opts.showExpenses) computedTotals.totalExpenses = Math.round(totalExpenses * 100) / 100;
+        if (opts.showNetFees) computedTotals.netFees = netFees;
+
+        return {
+          id: acc.id,
+          clientName: acc.clientName,
+          clientEmail: acc.clientEmail,
+          phone: acc.phone,
+          caseTitle: acc.caseTitle,
+          currency: acc.currency,
+          totalAgreedFees: opts.showAgreedFees ? acc.totalAgreedFees : 0,
+          payments: opts.showPayments
+            ? acc.payments.map((p) => ({
+                ...p,
+                customFields: opts.showCustomFields ? p.customFields || [] : [],
+              }))
+            : [],
+          dueItems: opts.showDueItems
+            ? acc.dueItems.map((d) => ({
+                ...d,
+                customFields: opts.showCustomFields ? d.customFields || [] : [],
+              }))
+            : [],
+          expenses: opts.showExpenses
+            ? acc.expenses.map((e) => ({
+                ...e,
+                customFields: opts.showCustomFields ? e.customFields || [] : [],
+              }))
+            : [],
+          notes: opts.showNotes ? acc.notes : '',
+          isVisibleToClient: true,
+          clientVisibilitySettings: opts,
+          computedTotals,
+          createdAt: acc.createdAt,
+          updatedAt: acc.updatedAt,
+        };
+      });
+
+    res.json({ items: shared });
+  });
+
   // Frontend middleware / static serving
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

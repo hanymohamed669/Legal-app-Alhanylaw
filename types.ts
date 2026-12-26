@@ -67,6 +67,85 @@ export interface UpdateInvitePayload {
   autoGenerateCode?: boolean;
 }
 
+export interface CustomField {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface AccountDisplayOptions {
+  showAgreedFees: boolean;
+  showPayments: boolean;
+  showRemaining: boolean;
+  showDueItems: boolean;
+  showExpenses: boolean;
+  showNetFees: boolean;
+  showCustomFields: boolean;
+  showNotes: boolean;
+}
+
+export interface PaymentEntry {
+  id: string;
+  amount: number;
+  date: string;
+  note: string;
+  customFields?: CustomField[];
+}
+
+export interface DueEntry {
+  id: string;
+  amount: number;
+  date: string;
+  note: string;
+  customFields?: CustomField[];
+}
+
+export interface ExpenseEntry {
+  id: string;
+  amount: number;
+  date: string;
+  purpose: string;
+  customFields?: CustomField[];
+}
+
+export interface ClientAccount {
+  id: string;
+  clientName: string;
+  clientEmail: string;
+  phone: string;
+  caseTitle: string;
+  currency: string;
+  totalAgreedFees: number;
+  payments: PaymentEntry[];
+  dueItems: DueEntry[];
+  expenses: ExpenseEntry[];
+  notes: string;
+  isVisibleToClient: boolean;
+  clientVisibilitySettings?: AccountDisplayOptions;
+  computedTotals?: {
+    totalAgreedFees?: number;
+    totalPayments?: number;
+    totalDueItems?: number;
+    remainingBalance?: number;
+    totalExpenses?: number;
+    netFees?: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+  lastSentAt?: string;
+}
+
+export interface AccountsSummary {
+  totalAccounts: number;
+  sharedAccounts: number;
+  totalAgreedFees: number;
+  totalPayments: number;
+  totalRemaining: number;
+  totalExpenses: number;
+  totalDueItems: number;
+  totalNetFees: number;
+}
+
 export interface Document {
   id: string;
   name:string;

@@ -1,11 +1,12 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../services/hooks/useAuth';
+import { getMySharedAccounts } from '../services/accounts';
 import { UserRole } from '../types';
 import { DashboardIcon, CaseIcon, CalendarIcon, TaskIcon, TeamIcon, LogoutIcon, GavelIcon, ChevronDownIcon, BellIcon, ClockIcon, UsersIcon, ArchiveIcon, SearchIcon } from './icons';
 import { useNotifications } from '../services/hooks/useNotifications';
-import { Menu, X, KeyRound, Globe, UserCircle } from 'lucide-react';
+import { Menu, X, KeyRound, Globe, UserCircle, Wallet } from 'lucide-react';
 
 type NavItemProps = {
   to: string;
@@ -38,6 +39,25 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, onClick }) => {
 const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
     const { user, isOwner, logout } = useAuth();
     const canManageTeam = user?.role === UserRole.ADMIN || user?.role === UserRole.PARTNER;
+    const [hasSharedAccount, setHasSharedAccount] = useState(false);
+
+    useEffect(() => {
+        if (!user || isOwner) {
+            setHasSharedAccount(false);
+            return;
+        }
+        let active = true;
+        getMySharedAccounts()
+            .then((items) => {
+                if (active) setHasSharedAccount(items.length > 0);
+            })
+            .catch(() => {
+                if (active) setHasSharedAccount(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [user, isOwner]);
 
     return (
         <>
@@ -74,7 +94,13 @@ const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, o
                         <NavItem to="/team" icon={<TeamIcon />} label="الفريق" onClick={onClose} />
                     )}
                     {isOwner && (
-                        <NavItem to="/invite-codes" icon={<KeyRound />} label="أكواد الدخول" onClick={onClose} />
+                        <>
+                            <NavItem to="/accounts" icon={<Wallet />} label="حسابات الموكلين" onClick={onClose} />
+                            <NavItem to="/invite-codes" icon={<KeyRound />} label="أكواد الدخول" onClick={onClose} />
+                        </>
+                    )}
+                    {!isOwner && hasSharedAccount && (
+                        <NavItem to="/my-account" icon={<Wallet />} label="حسابي المالي" onClick={onClose} />
                     )}
                     <div className="pt-3 mt-3 border-t border-white/10">
                         <NavLink
